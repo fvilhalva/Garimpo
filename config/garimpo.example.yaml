@@ -1,3 +1,45 @@
 # Copie para config/garimpo.local.yaml, que é ignorado pelo Git.
 timezone: America/Sao_Paulo
 digest_time: "08:00"
+
+# Cada perfil é um filtro independente. Crie quantos quiser, de qualquer área.
+# A comparação ignora acentos, maiúsculas, hífens e "(a)". Um * no fim aceita
+# variações: "desenvolvedor*" também casa com "desenvolvedora".
+perfis:
+  # Vagas de empresas. Não há exigência de diploma: entram com e sem.
+  - nome: TI júnior
+    tipo: vaga
+    cargos: # pelo menos um precisa aparecer no título
+      - desenvolvedor*
+      - programador
+      - desenvolvimento de software
+      - desenvolvimento de sistemas
+      - engenheiro de software
+      - engenharia de software
+      - backend
+      - back end
+      - analista de dados
+      - analise de dados
+      - cientista de dados
+      - ciencia de dados
+      - engenheiro de dados
+      - engenharia de dados
+    niveis: [junior, jr] # vazio aceita qualquer nível
+    aceitar_sem_nivel: false # true inclui vagas que não dizem o nível
+    excluir: [programador de producao, programador de pcp]
+    estados: [] # siglas, como [MS, SP]; vazio é o Brasil todo
+    modalidades: [] # remoto, hibrido, presencial; vazio aceita todas
+
+  # Concursos publicados em diários oficiais municipais.
+  - nome: Concursos de TI com nível superior
+    tipo: concurso
+    cargos: # procurados no texto do diário
+      - analista de sistemas
+      - analista de tecnologia da informacao
+      - tecnologia da informacao
+      - ciencia da computacao
+      - engenharia de software
+      - analista legislativo area informatica
+    escolaridade: [superior] # fundamental, medio, tecnico, superior; vazio aceita todas
+    excluir: [vestibular, processo seletivo discente]
+    estados: []
