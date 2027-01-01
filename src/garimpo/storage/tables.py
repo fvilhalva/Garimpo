@@ -1,7 +1,6 @@
-"""Tabelas das Fases 0 e 1. A tabela de extrações chega com o LLM, na Fase 3."""
+"""Tabelas do Garimpo. A tabela de extrações chega com o LLM, na Fase 3."""
 
 from datetime import datetime
-from typing import Any
 
 from sqlalchemy import (
     BigInteger,
@@ -16,7 +15,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -33,7 +32,6 @@ class Base(DeclarativeBase):
     type_annotation_map = {  # noqa: RUF012 - atributo definido pelo SQLAlchemy
         str: Text,
         datetime: DateTime(timezone=True),
-        dict[str, Any]: JSONB,
         list[str]: ARRAY(Text),
     }
 
@@ -45,6 +43,8 @@ class JobState(Base):
     last_success_at: Mapped[datetime | None]
     last_attempt_at: Mapped[datetime | None]
     consecutive_failures: Mapped[int] = mapped_column(server_default=text("0"))
+    # Se os perfis mudarem, a próxima coleta refaz a busca inicial completa.
+    profiles_hash: Mapped[str | None]
 
 
 class Run(Base):
@@ -81,6 +81,10 @@ class Item(Base):
     url: Mapped[str]
     title: Mapped[str]
     organization: Mapped[str | None]
+    city: Mapped[str | None]
+    state: Mapped[str | None]
+    modality: Mapped[str | None]
+    profiles: Mapped[list[str]]
     published_at: Mapped[datetime | None]
     deadline: Mapped[datetime | None]
     # Um item pode voltar a um conteúdo antigo; a versão mais recente não basta.
@@ -98,21 +102,9 @@ class ItemVersion(Base):
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     item_id: Mapped[int] = mapped_column(ForeignKey("item.id", ondelete="CASCADE"))
     content_hash: Mapped[str]
-    # Nulos depois que a retenção descarta o conteúdo; o hash permanece.
-    text: Mapped[str | None]
-    raw: Mapped[dict[str, Any] | None]
+    # Descrição da vaga ou, em concursos, só o trecho que atendeu ao perfil.
+    text: Mapped[str]
     seen_at: Mapped[datetime] = mapped_column(server_default=func.now())
-
-
-class RuleResult(Base):
-    __tablename__ = "rule_result"
-
-    item_version_id: Mapped[int] = mapped_column(
-        ForeignKey("item_version.id", ondelete="CASCADE"), primary_key=True
-    )
-    rules_hash: Mapped[str] = mapped_column(primary_key=True)
-    accepted: Mapped[bool]
-    reasons: Mapped[list[str]]
 
 
 class Notification(Base):
