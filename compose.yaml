@@ -1,0 +1,26 @@
+name: garimpo
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${GARIMPO_DB_USER:-garimpo}
+      POSTGRES_PASSWORD: ${GARIMPO_DB_PASSWORD:?defina GARIMPO_DB_PASSWORD no .env}
+      POSTGRES_DB: ${GARIMPO_DB_NAME:-garimpo}
+    ports:
+      - "127.0.0.1:${GARIMPO_DB_PORT:-5433}:5432"
+    volumes:
+      # A partir do Postgres 18, o volume é montado no diretório pai dos dados.
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    # O app, fora do Docker, fica com o restante do teto de 4 CPUs e 4 GB.
+    cpus: 1
+    mem_limit: 1g
+
+volumes:
+  postgres-data:

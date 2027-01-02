@@ -1,0 +1,23 @@
+# Segredos e configuração pessoal
+.env
+.env.*
+!.env.example
+config/*.local.yaml
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+
+# Dados locais
+backups/
+*.dump
+
+# Metadados do Windows
+*:Zone.Identifier
