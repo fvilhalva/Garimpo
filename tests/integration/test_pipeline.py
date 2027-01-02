@@ -144,6 +144,36 @@ async def test_only_the_relevant_gazette_excerpt_is_stored(sessions: Sessions) -
     assert len(stored) < 600
 
 
+async def test_excerpts_never_split_words(sessions: Sessions) -> None:
+    words = "administração municipal " * 40
+    text = f"{words}edital de concurso público: Analista de Sistemas {words}"
+    await collect(FakeSource(job(kind=Kind.NOTICE, text=text)), [TI], sessions, NOW)
+    async with sessions() as session:
+        [found] = await latest_items(session, Kind.NOTICE, NOW, 10)
+    stored = found.version.text
+    shown = next(line for line in describe(1, found, TZ).split("\n") if line.startswith("<i>"))
+    for excerpt in (stored, shown.removeprefix("<i>").removesuffix("</i>")):
+        assert excerpt.startswith("…")
+        assert excerpt.endswith("…")
+        assert set(excerpt.strip("…").split()) <= set(text.split())
+
+
+async def test_short_notice_is_stored_whole(sessions: Sessions) -> None:
+    text = "Edital de concurso público: Analista de Sistemas"
+    await collect(FakeSource(job(kind=Kind.NOTICE, text=text)), [TI], sessions, NOW)
+    async with sessions() as session:
+        assert (await session.scalars(select(ItemVersion.text))).one() == text
+
+
+async def test_listing_tells_amendments_apart(sessions: Sessions) -> None:
+    source = FakeSource(job("1"), job("2", is_amendment=True))
+    await collect(source, [DEV], sessions, NOW)
+    async with sessions() as session:
+        found = await latest_items(session, Kind.JOB, NOW, 10)
+    labelled = {item.item.external_id: "Retificação" in describe(1, item, TZ) for item in found}
+    assert labelled == {"1": False, "2": True}
+
+
 async def test_digest_sends_each_item_once_and_is_never_silent(sessions: Sessions) -> None:
     expired = job("old", deadline=NOW - timedelta(days=1))
     source = FakeSource(*(job(str(i)) for i in range(7)), expired)

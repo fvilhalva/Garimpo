@@ -28,11 +28,23 @@ def profiles_hash(profiles: Sequence[Profile]) -> str:
     return hashlib.sha256(content.encode()).hexdigest()
 
 
+def _excerpt(text: str, start: int, end: int) -> str:
+    """Recorta sem partir palavras e marca com reticências o que ficou de fora."""
+    start, end = max(0, start), min(len(text), end)
+    if start > 0 and not text[start - 1].isspace():
+        start = text.find(" ", start, end) + 1 or start
+    if end < len(text) and not text[end].isspace():
+        end = text.rfind(" ", start, end) if " " in text[start:end] else end
+    before = "…" if start > 0 else ""
+    after = "…" if end < len(text) else ""
+    return before + text[start:end].strip() + after
+
+
 def _stored_form(item: RawItem, profiles: Sequence[Profile]) -> RawItem:
     """De um diário, guarda só o trecho que interessa, não o que está em volta."""
     for profile in profiles:
         if isinstance(profile, NoticeProfile) and (span := notice_span(profile, item)):
-            excerpt = item.text[max(0, span[0] - EXCERPT_BEFORE) : span[1] + EXCERPT_AFTER]
+            excerpt = _excerpt(item.text, span[0] - EXCERPT_BEFORE, span[1] + EXCERPT_AFTER)
             return item.model_copy(update={"text": excerpt})
     return item
 

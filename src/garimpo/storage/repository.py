@@ -155,8 +155,10 @@ async def latest_items(
     session: AsyncSession, kind: Kind, now: datetime, limit: int
 ) -> list[PendingItem]:
     rows = await session.execute(
-        select(Item, ItemVersion)
+        select(Item, ItemVersion, Notification.kind)
         .join(ItemVersion, ItemVersion.id == Item.current_version_id)
+        # O aviso de item novo registra se ele já nasceu como retificação.
+        .outerjoin(Notification, Notification.dedup_key == func.concat("new:", Item.id))
         .outerjoin(Feedback, Feedback.item_id == Item.id)
         .where(
             Item.kind == kind.value,
@@ -166,7 +168,10 @@ async def latest_items(
         .order_by(Item.published_at.desc(), Item.id.desc())
         .limit(limit)
     )
-    return [PendingItem(0, "listed", item, version) for item, version in rows]
+    return [
+        PendingItem(0, "amendment" if kind == "amendment" else "listed", item, version)
+        for item, version, kind in rows
+    ]
 
 
 async def save_feedback(

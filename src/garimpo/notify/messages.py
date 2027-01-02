@@ -17,7 +17,13 @@ LABELS = {
 
 
 def _cut(text: str, size: int) -> str:
-    return text if len(text) <= size else text[: size - 1].rstrip() + "…"
+    """Limita o tamanho sem partir a última palavra."""
+    if len(text) <= size:
+        return text
+    kept = text[: size - 1]
+    if not text[size - 1].isspace():
+        kept = kept.rpartition(" ")[0] or kept
+    return kept.rstrip() + "…"
 
 
 def _date(value: datetime, timezone: ZoneInfo) -> str:
