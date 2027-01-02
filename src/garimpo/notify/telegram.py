@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Sequence
+from contextlib import suppress
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
@@ -30,6 +31,9 @@ LIST_SIZE = 10
 SECONDS_BETWEEN_MESSAGES = 1.1  # o Telegram limita a cerca de uma por segundo no chat
 
 
+CHOSEN = "✅ "
+
+
 class FeedbackButton(CallbackData, prefix="fb"):
     item: int
     version: int
@@ -53,7 +57,8 @@ def keyboard(items: Sequence[PendingItem], first: int = 1) -> InlineKeyboardMark
     def button(number: int, pending: PendingItem, liked: bool) -> InlineKeyboardButton:
         data = FeedbackButton(item=pending.item.id, version=pending.version.id, liked=liked)
         label = "👍 Interessa" if liked else "👎 Não interessa"
-        return InlineKeyboardButton(text=f"{number}. {label}", callback_data=data.pack())
+        mark = CHOSEN if pending.interested is liked else ""
+        return InlineKeyboardButton(text=f"{mark}{number}. {label}", callback_data=data.pack())
 
     return InlineKeyboardMarkup(
         inline_keyboard=[
@@ -61,6 +66,21 @@ def keyboard(items: Sequence[PendingItem], first: int = 1) -> InlineKeyboardMark
             for number, pending in enumerate(items, start=first)
         ]
     )
+
+
+def mark_choice(markup: InlineKeyboardMarkup, choice: FeedbackButton) -> InlineKeyboardMarkup:
+    """Move o ✅ para o botão escolhido, sem mexer nos outros itens da mensagem."""
+
+    def marked(button: InlineKeyboardButton) -> InlineKeyboardButton:
+        data = FeedbackButton.unpack(button.callback_data or "")
+        if data.item != choice.item:
+            return button
+        text = button.text.removeprefix(CHOSEN)
+        mark = CHOSEN if data.liked == choice.liked else ""
+        return button.model_copy(update={"text": mark + text})
+
+    rows = [[marked(button) for button in row] for row in markup.inline_keyboard]
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 class TelegramNotifier:
@@ -138,6 +158,14 @@ def create_dispatcher(
             )
         answer = "Interessa" if callback_data.liked else "Não interessa"
         await query.answer(f"Anotado: {answer}" if saved else "Este item não existe mais.")
+        message = query.message
+        if not saved or not isinstance(message, Message) or message.reply_markup is None:
+            return
+        markup = mark_choice(message.reply_markup, callback_data)
+        if markup.model_dump() != message.reply_markup.model_dump():
+            # A escolha já está gravada; em mensagens antigas o Telegram pode recusar a edição.
+            with suppress(TelegramBadRequest):
+                await message.edit_reply_markup(reply_markup=markup)
 
     dispatcher = Dispatcher()
     dispatcher.include_router(router)

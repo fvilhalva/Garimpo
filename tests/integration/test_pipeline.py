@@ -6,8 +6,8 @@ from zoneinfo import ZoneInfo
 import pytest
 from aiogram import Bot
 from aiogram.client.session.base import BaseSession
-from aiogram.methods import AnswerCallbackQuery, SendMessage, TelegramMethod
-from aiogram.types import Chat, Message, Update
+from aiogram.methods import AnswerCallbackQuery, EditMessageReplyMarkup, SendMessage, TelegramMethod
+from aiogram.types import Chat, InlineKeyboardMarkup, Message, Update
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -235,11 +235,19 @@ class RecordingSession(BaseSession):
         yield b""
 
 
-def update(chat_id: int, *, text: str | None = None, data: str | None = None) -> Update:
+def update(
+    chat_id: int,
+    *,
+    text: str | None = None,
+    data: str | None = None,
+    markup: InlineKeyboardMarkup | None = None,
+) -> Update:
     user = {"id": chat_id, "is_bot": False, "first_name": "x"}
     message: dict[str, Any] = {
         "message_id": 1, "date": 1, "chat": {"id": chat_id, "type": "private"}, "from": user,
     }  # fmt: skip
+    if markup:
+        message["reply_markup"] = markup.model_dump(exclude_none=True)
     if data is None:
         return Update.model_validate({"update_id": 1, "message": message | {"text": text}})
     query = {"id": "1", "from": user, "chat_instance": "1", "message": message, "data": data}
@@ -287,6 +295,48 @@ async def test_telegram_serves_only_the_authorized_chat(
     assert await count(sessions, Feedback) == 1
     async with sessions() as session:
         assert await latest_items(session, Kind.JOB, NOW, 10) == []
+
+
+async def test_click_marks_the_chosen_button(sessions: Sessions) -> None:
+    await collect(FakeSource(job("1"), job("2")), [DEV], sessions, NOW)
+    async with sessions() as session:
+        items = await latest_items(session, Kind.JOB, NOW, 10)
+    bot = create_bot("1:teste")
+    recorder = RecordingSession()
+    bot.session = recorder
+    dispatcher = create_dispatcher(CHAT, sessions, TelegramNotifier(bot, CHAT), TZ)
+    markup = keyboard(items)
+    assert markup is not None
+
+    async def click(row: int, column: int) -> list[list[bool]] | None:
+        """Clica e devolve quais botões ficaram marcados, ou None se nada foi editado."""
+        nonlocal markup
+        assert markup is not None
+        data = markup.inline_keyboard[row][column].callback_data
+        recorder.calls.clear()
+        await dispatcher.feed_update(bot, update(CHAT, data=data, markup=markup))
+        edits = [call for call in recorder.calls if isinstance(call, EditMessageReplyMarkup)]
+        if not edits:
+            return None
+        markup = edits[0].reply_markup
+        assert markup is not None
+        return [[button.text.startswith("✅") for button in row] for row in markup.inline_keyboard]
+
+    assert await click(0, 0) == [[True, False], [False, False]]
+    assert await click(0, 0) is None
+    assert await click(1, 1) == [[True, False], [False, True]]
+    assert await click(0, 1) == [[False, True], [False, True]]
+    assert await click(0, 0) == [[True, False], [False, True]]
+
+    async with sessions() as session:
+        [liked] = await latest_items(session, Kind.JOB, NOW, 10)
+    again = keyboard([liked])
+    assert again is not None
+    assert again.inline_keyboard[0][0].text.startswith("✅")
+
+    notifier = FakeNotifier()
+    await Alerts(sessions, notifier, TZ).send_digest(NOW)
+    assert [size for _, size in notifier.sent] == [0, 1]
 
 
 async def test_messages_escape_content_and_respect_limits(sessions: Sessions) -> None:

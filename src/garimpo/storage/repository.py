@@ -24,6 +24,7 @@ class PendingItem:
     kind: str
     item: Item
     version: ItemVersion
+    interested: bool | None = None
 
 
 def content_hash(item: RawItem) -> str:
@@ -101,17 +102,19 @@ async def pending_items(
     session: AsyncSession, kinds: Sequence[str], now: datetime
 ) -> list[PendingItem]:
     rows = await session.execute(
-        select(Notification.id, Notification.kind, Item, ItemVersion)
+        select(Notification.id, Notification.kind, Item, ItemVersion, Feedback.interested)
         .join(ItemVersion, ItemVersion.id == Notification.item_version_id)
         .join(Item, Item.id == ItemVersion.item_id)
+        .outerjoin(Feedback, Feedback.item_id == Item.id)
         .where(
             Notification.status == "pending",
+            Feedback.interested.is_distinct_from(False),
             Notification.kind.in_(kinds),
             or_(Item.deadline.is_(None), Item.deadline >= now),
         )
         .order_by(Item.kind, Item.published_at.desc(), Notification.id)
     )
-    return [PendingItem(id_, kind, item, version) for id_, kind, item, version in rows]
+    return [PendingItem(*row) for row in rows]
 
 
 async def pending_system_notices(session: AsyncSession) -> list[tuple[int, str]]:
@@ -155,7 +158,7 @@ async def latest_items(
     session: AsyncSession, kind: Kind, now: datetime, limit: int
 ) -> list[PendingItem]:
     rows = await session.execute(
-        select(Item, ItemVersion, Notification.kind)
+        select(Item, ItemVersion, Notification.kind, Feedback.interested)
         .join(ItemVersion, ItemVersion.id == Item.current_version_id)
         # O aviso de item novo registra se ele já nasceu como retificação.
         .outerjoin(Notification, Notification.dedup_key == func.concat("new:", Item.id))
@@ -169,8 +172,8 @@ async def latest_items(
         .limit(limit)
     )
     return [
-        PendingItem(0, "amendment" if kind == "amendment" else "listed", item, version)
-        for item, version, kind in rows
+        PendingItem(0, "amendment" if kind == "amendment" else "listed", item, version, interested)
+        for item, version, kind, interested in rows
     ]
 
 
