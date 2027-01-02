@@ -1,0 +1,20 @@
+# Unidade de usuário do systemd. Ajuste WorkingDirectory e instale com:
+#   mkdir -p ~/.config/systemd/user
+#   cp deploy/garimpo.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now garimpo
+# Logs: journalctl --user -u garimpo -f
+[Unit]
+Description=Garimpo: radar de vagas e concursos
+
+[Service]
+WorkingDirectory=%h/github/Garimpo
+ExecStart=%h/.local/bin/uv run --no-sync garimpo run
+Restart=on-failure
+RestartSec=60
+# Com o Postgres (1 CPU, 1 GB), respeita o teto de 4 CPUs e 4 GB.
+CPUQuota=300%
+MemoryMax=3G
+
+[Install]
+WantedBy=default.target

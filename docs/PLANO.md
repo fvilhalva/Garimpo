@@ -1,6 +1,6 @@
 # Plano do Garimpo
 
-Status: **aprovado**. Fase 0 concluída; Fase 1 aguarda aprovação.
+Status: **aprovado**. Fase 0 concluída; Fase 1 em revisão.
 
 Onde este plano diverge do prompt original, vale este plano. As divergências estão na seção 9.
 
@@ -48,18 +48,17 @@ Regras do desenho:
 
 | Tabela | Campos principais | Restrições |
 |---|---|---|
-| `job_state` | `job`, `last_success_at`, `last_attempt_at`, `consecutive_failures` | PK `job` |
+| `job_state` | `job`, `last_success_at`, `last_attempt_at`, `consecutive_failures`, `profiles_hash` | PK `job` |
 | `run` | `id`, `job`, `started_at`, `finished_at`, `status`, `collected`, `new`, `changed`, `filtered`, `errors`, `error_summary` | |
-| `item` | `id`, `source`, `external_id`, `kind` (vaga/edital), `url`, `title`, `organization`, `published_at`, `deadline`, `current_version_id`, `first_seen_at`, `last_seen_at` | única (`source`, `external_id`) |
-| `item_version` | `id`, `item_id`, `content_hash`, `text`, `raw` (JSONB reduzido), `seen_at` | única (`item_id`, `content_hash`) |
-| `rule_result` | `item_version_id`, `rules_hash`, `accepted`, `reasons` | PK (`item_version_id`, `rules_hash`) |
+| `item` | `id`, `source`, `external_id`, `kind` (vaga/concurso), `url`, `title`, `organization`, `city`, `state`, `modality`, `profiles`, `published_at`, `deadline`, `current_version_id`, `first_seen_at`, `last_seen_at` | única (`source`, `external_id`) |
+| `item_version` | `id`, `item_id`, `content_hash`, `text`, `seen_at` | única (`item_id`, `content_hash`) |
 | `extraction` | `id`, `item_version_id`, `model`, `prompt_version`, `status`, `data` (JSONB), `attempts`, `latency_ms`, `tokens_per_s` | única (`item_version_id`, `model`, `prompt_version`) |
 | `notification` | `id`, `dedup_key`, `item_version_id`, `kind`, `status`, `attempts`, `sent_at`, `message_id` | única `dedup_key` |
 | `feedback` | `item_id`, `item_version_id`, `interested`, `created_at` | PK `item_id`; o último clique vale |
 
 - Datas ficam em UTC; a conversão para o fuso configurado ocorre na exibição.
-- Guardar o motivo das regras permite responder "por que esta vaga não apareceu?".
-- **Retenção (configurável):** itens rejeitados perdem texto e dados brutos após 90 dias, mantendo chave e hash para não voltarem como novos. Itens com feedback são preservados.
+- Só é guardado o que passou por algum perfil; o resto apenas conta em `run.filtered`.
+- Se os perfis mudarem, a coleta seguinte volta 30 dias e aplica os novos filtros.
 - **Backup:** `pg_dump` diário, 7 cópias, em pasta fora do repositório. Fica no mesmo disco, portanto não protege contra perda do SSD.
 
 ## 4. Fontes
@@ -72,7 +71,7 @@ Regras do desenho:
 - Vagas remotas têm `state` vazio. O filtro de local é feito nas regras, não na consulta.
 - **Busca de controle:** um termo muito comum que nunca deveria dar zero. Se der, é falha da fonte; zero numa busca específica é normal.
 
-### Querido Diário (Fase 2)
+### Querido Diário (Fase 1)
 
 - Endpoint: `https://api.queridodiario.org.br/gazettes`. O endereço `.ok.org.br` do prompt não conectou nos testes.
 - Busca por frase entre aspas, com `published_since` e trechos. O aviso usa o trecho e o link; não precisa ler PDF.
@@ -107,7 +106,8 @@ Em todas: timeout, retry com backoff só para erro transitório, intervalo entre
 
 ## 5. Regras, LLM e limites
 
-- **Regras (YAML):** palavras obrigatórias e proibidas, senioridade, local e modalidade. Comparação sem acento nem maiúsculas e por palavra inteira.
+- **Perfis (YAML):** cada perfil é do tipo `vaga` ou `concurso` e serve a qualquer área. Vagas filtram cargo, nível, local e modalidade; concursos, cargo, escolaridade e local. As duas buscas rodam juntas, ou só uma, conforme os perfis existentes.
+- **Comparação** sem acento, maiúsculas ou pontuação, por palavra inteira, com `*` opcional no fim.
 - **LLM só para vagas.** Editais são avisados com título, trecho quando houver, e link.
 - **Modelo:** `qwen3:14b` por padrão, trocável por variável de ambiente, *thinking* desligado, `num_ctx` de até 8192 e `keep_alive` curto. Comparar só com `gemma4:12b`.
 - **Anti-chute:** para salário e prazo, o modelo devolve também o trecho de origem. Se o trecho não existir no texto, o campo vira `null`.
@@ -158,15 +158,15 @@ Inclui `uv`, Postgres no Compose, config, migrations, CI, licença MIT, `.gitign
 
 **Pronto quando:** `garimpo check` valida config e banco, e o CI está verde.
 
-### Fase 1: vagas de ponta a ponta
+### Fase 1: vagas e concursos de ponta a ponta
 
-Gupy, deduplicação, regras, agenda com recuperação, resumo diário, botões, `/vagas`, `/status`, aviso de coleta parada e backup.
+Perfis de filtro, Gupy, Querido Diário, deduplicação, agenda com recuperação, resumo diário, botões, `/vagas`, `/concursos`, `/status`, alerta de retificação, aviso de falha repetida e backup.
 
-**Pronto quando:** rodar duas vezes não repete item nem aviso; simular três dias desligada gera uma só execução por job; restaurar um backup funciona.
+**Pronto quando:** rodar duas vezes não repete item nem aviso; dias desligada geram uma só execução por job; restaurar um backup funciona; o bot responde no Telegram real.
 
-### Fase 2: editais
+### Fase 2: mais fontes de concursos
 
-Querido Diário, FGV (se a condição for cumprida), filtro de dados pessoais, `/editais` e alerta de retificação.
+FGV, se os termos de uso permitirem, e estudo de fontes para concursos estaduais e federais.
 
 **Pronto quando:** um documento novo gera um único aviso e um documento individual não chega ao banco.
 
@@ -193,7 +193,7 @@ Greenhouse, README completo e ADRs finais (os ADRs de cada decisão são escrito
 | Extrair texto de PDF | Fora do MVP; o Querido Diário já fornece trechos |
 | Lever | Fora |
 | `/pausar` e `/retomar` | Fora |
-| Editais na Fase 1 | Vagas primeiro |
+| Editais na Fase 1 | Vagas privadas e concursos juntos na Fase 1 |
 | `evals/` na Fase 5 | Junto com o LLM, na Fase 3 |
 | Ubuntu 24.04 | Ubuntu 26.04 |
 
@@ -209,8 +209,8 @@ Estas respostas não foram dadas explicitamente. Corrija o que estiver errado:
 Necessário antes de cada fase:
 
 - **Fase 0:** autorização para instalar `uv` e as dependências do projeto.
-- **Fase 1:** cargos, níveis, locais e palavras proibidas; token do bot e `chat_id`, colocados por você no `.env`.
-- **Fase 2:** municípios, concursos da FGV e leitura dos termos dela.
+- **Fase 1:** token do bot e `chat_id`, colocados por você no `.env`.
+- **Fase 2:** concursos da FGV e leitura dos termos dela.
 - **Fase 3:** autorização para instalar o Ollama e baixar cerca de 9 GB de modelo (mais uns 8 GB para comparar).
 
 ## 11. Riscos que permanecem

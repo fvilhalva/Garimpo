@@ -1,40 +1,15 @@
 import asyncio
-from collections.abc import Iterator
 from pathlib import Path
-from uuid import uuid4
 
 import pytest
 from alembic import command
-from sqlalchemy import URL, text
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy import URL
 
 from garimpo import cli
-from garimpo.config import load_settings
 from garimpo.storage.database import alembic_config, current_revision, expected_revision
 
 pytestmark = pytest.mark.integration
 ROOT = Path(__file__).parents[2]
-
-
-async def _execute(url: URL, statement: str) -> None:
-    engine = create_async_engine(url, isolation_level="AUTOCOMMIT")
-    try:
-        async with engine.connect() as connection:
-            await connection.execute(text(statement))
-    finally:
-        await engine.dispose()
-
-
-@pytest.fixture
-def database_url() -> Iterator[URL]:
-    """Banco descartável: os testes nunca tocam nos dados reais."""
-    main_url = load_settings().database_url
-    name = f"garimpo_test_{uuid4().hex}"
-    asyncio.run(_execute(main_url, f'CREATE DATABASE "{name}"'))
-    try:
-        yield main_url.set(database=name)
-    finally:
-        asyncio.run(_execute(main_url, f'DROP DATABASE "{name}" WITH (FORCE)'))
 
 
 def test_migrations_match_tables_and_are_reversible(database_url: URL) -> None:
